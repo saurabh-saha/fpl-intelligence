@@ -1,5 +1,6 @@
 "use client";
 import { useRef } from "react";
+import { useConfirm } from "@/components/ConfirmDialog";
 import type { Meta } from "@/lib/client";
 import { CHIP_LABEL, type ChipName, type SeasonState } from "@/lib/season/types";
 
@@ -8,6 +9,7 @@ const NAMES: ChipName[] = ["wildcard", "freehit", "bboost", "3xc"];
 /** Manual overrides for anything FPL does not expose, plus backup/restore of the whole season. */
 export function TeamSettings({ state, meta, onChange, onReset, onResync }: { state: SeasonState; meta: Meta | null; onChange: (s: SeasonState) => void; onReset: () => void; onResync?: () => void }) {
   const file = useRef<HTMLInputElement>(null);
+  const [dialog, ask] = useConfirm();
   const a = state.actual;
   const half = a.gw >= 20 ? [20, 38] : [1, 19];
   const usedHalf = (n: ChipName) => a.chipsUsed.find((c) => c.name === n && c.event >= half[0] && c.event <= half[1]);
@@ -17,6 +19,7 @@ export function TeamSettings({ state, meta, onChange, onReset, onResync }: { sta
   };
   return (
     <details className="card p-4" data-testid="team-settings">
+      {dialog}
       <summary className="cursor-pointer font-extrabold text-fpl-purple">Team settings & backup</summary>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <label className="block text-sm"><span className="text-xs font-semibold text-slate-500">Free transfers (manual override)</span>
@@ -37,7 +40,7 @@ export function TeamSettings({ state, meta, onChange, onReset, onResync }: { sta
         <button onClick={() => { const b = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" }); const u = URL.createObjectURL(b); const l = document.createElement("a"); l.href = u; l.download = "fpl-season.json"; l.click(); URL.revokeObjectURL(u); }} className="rounded-full bg-fpl-bg px-3 py-1.5 text-fpl-purple">Export backup</button>
         <button onClick={() => file.current?.click()} className="rounded-full bg-fpl-bg px-3 py-1.5 text-fpl-purple">Import backup</button>
         <input ref={file} type="file" accept="application/json" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { const s = JSON.parse(await f.text()); if (s?.version === 1 && s.actual?.holdings) onChange(s); } catch { /* ignore invalid file */ } }} />
-        <button onClick={() => { if (confirm("Delete your season data from this browser?")) onReset(); }} className="rounded-full bg-rose-50 px-3 py-1.5 text-rose-700" data-testid="reset-season">Reset season</button>
+        <button onClick={async () => { if (await ask({ title: "Delete season data?", lines: ["Removes your saved season from this browser."], confirmLabel: "Delete", danger: true })) onReset(); }} className="rounded-full bg-rose-50 px-3 py-1.5 text-rose-700" data-testid="reset-season">Reset season</button>
       </div>
       {meta && <p className="mt-2 text-[11px] text-slate-500">Rules in force: 1 free transfer per GW, bank up to 5, −4 per extra transfer, selling price keeps half of any price rise.</p>}
     </details>

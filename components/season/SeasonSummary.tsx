@@ -35,7 +35,6 @@ export function SeasonSummary({ ev, gw, ftDerived, teamName }: { ev: EvalResp; g
         <div><dt className="text-slate-500" title={`Selling-price value (what the squad would raise). Market value of the 15 is ${fmtGbp(ev.base.marketValueTenths / 10)}; FPL's own "value" figure is market value + bank.`}>Team value (selling)<Tag kind="actual" /></dt><dd className="font-bold" data-testid="s-value">{fmtGbp(p.valueTenths / 10)}</dd></div>
         <div><dt className="text-slate-500">In the bank<Tag kind="actual" /></dt><dd className="font-bold text-emerald-700" data-testid="s-bank">{fmtGbp(bank / 10)}</dd></div>
         <div><dt className="text-slate-500">Free transfers{ftDerived && <Tag kind="derived" />}</dt><dd className="font-bold" data-testid="s-ft">{ev.base.freeTransfers}{p.chip === "wildcard" || p.chip === "freehit" ? " (unlimited, chip)" : p.count > 0 ? ` → ${p.freeUsed} used${p.hits ? `, ${p.hits} hit${p.hits > 1 ? "s" : ""}` : ""}` : ""}</dd></div>
-        <div><dt className="text-slate-500">Next week</dt><dd className="font-bold">{p.ftAfter} FT</dd></div>
       </dl>
       <div className="mt-3">
         <div className="text-xs font-semibold text-slate-500">Chips available this half<Tag kind="actual" /></div>

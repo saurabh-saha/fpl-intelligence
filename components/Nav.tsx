@@ -3,7 +3,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const primary = [
-  { href: "/team-builder", label: "New squad" },
   { href: "/my-team", label: "My Team" },
   { href: "/news", label: "News" },
 ];

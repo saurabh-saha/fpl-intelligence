@@ -114,3 +114,30 @@ describe("lock-in recovery history", () => {
     expect(mem.has(KEY)).toBe(false);
   });
 });
+
+describe("soft lock-in (gameweek not started)", () => {
+  it("saves the snapshot but does NOT advance, and keeps the plan", async () => {
+    const s = base();
+    const r = await commitLock(s, 11, async () => ({ newActual: next(s), snapshot: snap(11) }), true);
+    expect(r.error).toBeUndefined();
+    expect(r.state.actual).toEqual(s.actual); // still GW11
+    expect(r.state.actual.gw).toBe(11);
+    expect(r.state.plans).toEqual(s.plans); // plan kept so it can still be edited
+    expect(r.state.snapshots.map((x) => x.gw)).toEqual([11]);
+  });
+  it("can be undone back to the exact prior state", async () => {
+    const s = base();
+    const r = await commitLock(s, 11, async () => ({ newActual: next(s), snapshot: snap(11) }), true);
+    expect(undoableLock(r.state)).not.toBeNull();
+    const back = undoLastLock(r.state)!;
+    expect(back.snapshots).toEqual(s.snapshots);
+    expect(back.actual).toEqual(s.actual);
+  });
+  it("locking twice replaces the snapshot instead of duplicating it", async () => {
+    const s = base();
+    const a = await commitLock(s, 11, async () => ({ newActual: next(s), snapshot: snap(11) }), true);
+    const b = await commitLock(a.state, 11, async () => ({ newActual: next(s), snapshot: { ...snap(11), predictedEp: 60 } }), true);
+    expect(b.state.snapshots).toHaveLength(1);
+    expect(b.state.snapshots[0].predictedEp).toBe(60);
+  });
+});

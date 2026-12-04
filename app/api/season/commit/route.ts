@@ -19,7 +19,9 @@ export async function POST(req: Request) {
     if (ctx.gw !== ctx.state.actual.gw) throw new HttpError(400, `Only the current gameweek (GW${ctx.state.actual.gw}) can be locked in.`);
     const ev = evaluateSeason(ctx);
     if (!ev.plan.valid) throw new HttpError(422, `Plan is not legal: ${ev.plan.errors.join(" ")}`);
-    const { base, errors } = rollForward(ctx.state, ctx.ds, ctx.gw + 1);
+    // soft lock (gameweek not started): only the snapshot is needed, the squad does not advance
+    const soft = body.soft === true;
+    const { base, errors } = soft ? { base: ctx.state.actual, errors: [] as string[] } : rollForward(ctx.state, ctx.ds, ctx.gw + 1);
     if (errors.length) throw new HttpError(422, errors.join(" "));
     const snapshot: Snapshot = {
       gw: ctx.gw,

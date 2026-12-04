@@ -3,6 +3,9 @@ import { useState } from "react";
 import { api } from "@/lib/client";
 import type { SeasonState } from "@/lib/season/types";
 
+/** Accepts a bare number or a pasted FPL URL (…/entry/123456/event/14) and returns just the team ID digits. */
+export const teamIdFrom = (raw: string) => raw.match(/entry\/(\d+)/)?.[1] ?? raw.replace(/\D/g, "");
+
 export function Onboarding({ onState, nextGw }: { onState: (s: SeasonState, notes?: string[]) => void; nextGw: number }) {
   const [id, setId] = useState("");
   const [busy, setBusy] = useState<"import" | "gen" | null>(null);
@@ -49,9 +52,15 @@ export function Onboarding({ onState, nextGw }: { onState: (s: SeasonState, note
       </div>
       <div className="card space-y-3 p-5">
         <h2 className="font-extrabold text-fpl-purple">Import your FPL team</h2>
-        <p className="text-sm text-slate-600">Enter your team ID (the number in the URL of your FPL <i>Points</i> page: fantasy.premierleague.com/entry/<b>123456</b>/event/…). Only public data is read. <b>We never ask for your FPL password.</b></p>
+        <ol className="space-y-2 text-sm text-slate-700" data-testid="team-id-steps">
+          <li className="flex gap-2"><span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-fpl-purple text-[11px] font-bold text-white">1</span><span>Open <a href="https://fantasy.premierleague.com/my-team" target="_blank" rel="noopener noreferrer" className="font-bold text-fpl-purple underline">fantasy.premierleague.com/my-team</a> and sign in.</span></li>
+          <li className="flex gap-2"><span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-fpl-purple text-[11px] font-bold text-white">2</span><span>Click <b>Points</b> in the menu.</span></li>
+          <li className="flex gap-2"><span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-fpl-purple text-[11px] font-bold text-white">3</span><span>Copy the address bar: it looks like <code className="rounded bg-fpl-bg px-1 text-xs">fantasy.premierleague.com/entry/<b>123456</b>/event/14</code>. The number after <code className="rounded bg-fpl-bg px-1 text-xs">entry/</code> is your team ID.</span></li>
+          <li className="flex gap-2"><span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-fpl-purple text-[11px] font-bold text-white">4</span><span>Paste the whole link or just the number below, then press <b>Import</b>.</span></li>
+        </ol>
+        <p className="text-xs text-slate-500">Only public data is read. <b>We never ask for your FPL password.</b></p>
         <div className="flex gap-2">
-          <input value={id} onChange={(e) => setId(e.target.value.replace(/\D/g, ""))} placeholder="Team ID, e.g. 1234567" inputMode="numeric" className="min-w-0 flex-1 rounded-xl border px-3 py-2" data-testid="team-id" onKeyDown={(e) => e.key === "Enter" && id && doImport()} />
+          <input value={id} onChange={(e) => setId(teamIdFrom(e.target.value))} placeholder="Paste your link or team ID, e.g. 1234567" inputMode="numeric" className="min-w-0 flex-1 rounded-xl border px-3 py-2" data-testid="team-id" onKeyDown={(e) => e.key === "Enter" && id && doImport()} />
           <button onClick={doImport} disabled={!id || !!busy} className="flex items-center gap-2 rounded-xl bg-fpl-purple px-4 py-2 text-sm font-extrabold text-white disabled:opacity-50" data-testid="import-btn">{busy === "import" && <span className="spinner" />}Import</button>
         </div>
         <p className="text-xs text-slate-500">Imported: squad, team value, bank, transfer history, captain, chips. Free transfers are <b>derived</b> from your history (FPL does not expose them) and can be overridden.</p>

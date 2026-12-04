@@ -5,7 +5,7 @@ import type { ChipsResp, EvalResp, TransfersResp } from "@/lib/seasonClient";
 import { editPlan } from "@/lib/season/squad";
 import { NewsPanel } from "@/components/NewsPanel";
 import { clearSeason, loadSeason, saveSeason, withActuals } from "@/lib/season/store";
-import { commitLock, history, markResynced, undoableLock, undoLastLock, whyNotUndoable } from "@/lib/season/lockHistory";
+import { commitLock, markResynced } from "@/lib/season/lockHistory";
 import type { GwPlan, RecEntry, SeasonState, Snapshot } from "@/lib/season/types";
 import type { ChipName } from "@/lib/fpl/types";
 import type { TransferDetail, TransferOption } from "@/lib/season/transfers";
@@ -17,9 +17,11 @@ import { DownloadReportButton } from "@/components/DownloadReportButton";
 import { Photo } from "@/components/Photo";
 import { Onboarding } from "@/components/season/Onboarding";
 import { SeasonSummary, Tag } from "@/components/season/SeasonSummary";
-import { ACTION_STYLE, OptionsTable, TransferCard } from "@/components/season/TransferRecommendations";
-import { ChipPanel } from "@/components/season/ChipPanel";
-import { HistoryPanel } from "@/components/season/HistoryPanel";
+import { CompactMoves } from "@/components/season/CompactMoves";
+import { ChipHint } from "@/components/season/ChipHint";
+import { useConfirm } from "@/components/ConfirmDialog";
+import { InfoTip } from "@/components/InfoTip";
+import { PastGw } from "@/components/season/PastGw";
 import { TeamSettings } from "@/components/season/TeamSettings";
 import { nextAction } from "@/lib/season/nextAction";
 
@@ -42,8 +44,8 @@ export function MyTeam() {
   const [err, setErr] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
-  // Transfer horizon: the next five gameweeks (default) or the rest of the season (Season Long strategy).
-  const [horizon, setHorizon] = useState<"five" | "season">("five");
+  const [viewPast, setViewPast] = useState<number | null>(null);
+  const [dialog, ask] = useConfirm();
   const seq = useRef(0);
   const seqAnalysis = useRef(0);
 
@@ -77,8 +79,8 @@ export function MyTeam() {
   const analysisKey = useMemo(() => {
     if (!state) return "";
     const earlier = Object.fromEntries(Object.entries(state.plans).filter(([g]) => Number(g) < gw));
-    return JSON.stringify([state.actual, earlier, gw, horizon]);
-  }, [state, gw, horizon]);
+    return JSON.stringify([state.actual, earlier, gw]);
+  }, [state, gw]);
   useEffect(() => {
     if (!state || !gw) return;
     setTr(null);
@@ -86,7 +88,7 @@ export function MyTeam() {
     setRejected(new Set());
     const id = ++seqAnalysis.current;
     const b = { season: { source: state.source, actual: state.actual, plans: state.plans }, gw };
-    api<TransfersResp>(horizon === "season" ? "/api/strategies/season-long/transfers" : "/api/season/transfers", b).then((r) => id === seqAnalysis.current && setTr(r)).catch((e) => setErr(e.message));
+    api<TransfersResp>("/api/season/transfers", b).then((r) => id === seqAnalysis.current && setTr(r)).catch((e) => setErr(e.message));
     api<ChipsResp>("/api/season/chips", b).then((r) => id === seqAnalysis.current && setChips(r)).catch(() => null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [analysisKey]);
@@ -191,40 +193,32 @@ export function MyTeam() {
 
   async function lockIn() {
     if (!state || !ev) return;
-    if (!confirm(`Lock in GW${gw} inside FPL Intelligence?\n\n• This records your current proposed plan as your actual squad here and advances to GW${gw + 1}.\n• It does NOT make any transfers on the official FPL website. Make those moves there yourself, before the deadline.\n• If you click this by mistake, use "Undo last Lock in" to reverse it inside FPL Intelligence.`)) return;
+    const ok = await ask({
+      title: started ? `Move on to GW${gw + 1}?` : `Save your GW${gw} team changes?`,
+      lines: started
+        ? [`Records your current plan as your actual squad here and moves on to GW${gw + 1}.`, "It does NOT make transfers on the official FPL site."]
+        : [`GW${gw} hasn't started yet, so you stay on GW${gw}. This saves your changes here and you can keep editing.`, "It does NOT make transfers on the official FPL site. Do those yourself before the deadline.", `Re-sync after the deadline to move on to GW${gw + 1}.`],
+      confirmLabel: started ? `Move on to GW${gw + 1}` : "Save changes",
+    });
+    if (!ok) return;
     setBusy(true);
-    const r = await commitLock(state, gw, () => api<{ newActual: SeasonState["actual"]; snapshot: Snapshot }>("/api/season/commit", body()));
+    const r = await commitLock(state, gw, () => api<{ newActual: SeasonState["actual"]; snapshot: Snapshot }>("/api/season/commit", body({ soft: !started })), !started);
     if (r.error) setErr(r.error);
-    else {
+    else if (started) {
       setState(withActuals(r.state));
       setGw(r.state.actual.gw);
       setUndo([]);
       say(`GW${gw} locked in. Now planning GW${r.state.actual.gw}`);
+    } else {
+      setState(withActuals(r.state));
+      say(`GW${gw} team changes saved`);
     }
     setBusy(false);
   }
 
-  function undoLock() {
-    if (!state) return;
-    const rec = undoableLock(state);
-    if (!rec) return;
-    if (!confirm(`Undo the lock-in of GW${rec.gw}?\n\nThis restores your squad, plans and history in FPL Intelligence to how they were before you locked in GW${rec.gw}, and returns to GW${rec.prev.actual.gw}. It does not change your official FPL team.`)) return;
-    const restored = undoLastLock(state);
-    if (!restored) return;
-    seq.current++; seqAnalysis.current++; // drop any in-flight analysis for the old state
-    setState(withActuals(restored));
-    setGw(restored.actual.gw);
-    setUndo([]);
-    setRejected(new Set());
-    setEv(null);
-    setTr(null);
-    setChips(null);
-    say(`GW${rec.gw} lock-in undone. Back to planning GW${restored.actual.gw}`);
-  }
-
   async function resync() {
     if (!state?.teamId) return;
-    if (!confirm("Re-import your team from FPL? Your actual squad is replaced with the real one and unsaved plans are cleared. History is kept.")) return;
+    if (!(await ask({ title: "Re-sync from FPL?", lines: ["Replaces your actual squad with the real one from FPL and clears unsaved plans.", "Your history is kept."], confirmLabel: "Re-sync" }))) return;
     try {
       const r = await api<{ state: SeasonState }>(`/api/import/${state.teamId}`);
       setState(withActuals({ ...r.state, snapshots: state.snapshots, recs: state.recs, lockHistory: markResynced(state.lockHistory) }));
@@ -241,6 +235,7 @@ export function MyTeam() {
 
   const nextGw = meta?.nextGw;
   const info = meta?.events.find((e) => e.id === gw);
+  const pastGws = Array.from({ length: 3 }, (_, i) => state.actual.gw - 3 + i).filter((g) => g >= 1);
   const horizonGws = Array.from({ length: 6 }, (_, i) => state.actual.gw + i).filter((g) => g <= 38);
   const recommended = tr?.options[tr.recommendedN];
   const acceptedKeys = new Set(plan.transfers.map(tkey));
@@ -249,19 +244,27 @@ export function MyTeam() {
   const baseSet = new Set(ev?.base.holdings.map((h) => h.id));
   const changed = new Set((squadForPitch ? [...squadForPitch.starting, ...squadForPitch.bench] : []).filter((p) => !baseSet.has(p.id)).map((p) => p.id));
   const canLock = gw === state.actual.gw && ev?.plan.valid;
+  const started = info ? new Date(info.deadline).getTime() <= Date.now() : false;
+  const savedSnap = state.snapshots.find((x) => x.gw === gw);
+  const planKey = plan.transfers.map(tkey).sort().join("|") + (plan.chip ?? "");
+  const savedKey = savedSnap ? savedSnap.transfers.map((t) => `${t.out}>${t.in}`).sort().join("|") + (savedSnap.chip ?? "") : "";
+  const unchanged = planKey === savedKey; // nothing new to save
+  const lockLabel = started ? `Move on to GW${gw + 1} →` : !unchanged ? "Save team changes" : plan.transfers.length || plan.chip ? "✓ Team changes saved" : "No changes made";
   const ftDerived = state.source === "import";
 
   return (
     <div className="space-y-4" data-testid="my-team">
-      <div className="card flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-black text-fpl-purple">{state.teamName ?? "My team"} <span className="text-base font-bold text-slate-500">Season Manager</span></h1>
-          {info && <p className="text-sm text-slate-600" data-testid="mt-deadline">GW{gw} deadline {new Date(info.deadline).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · in <b><Countdown to={info.deadline} /></b></p>}
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h1 className="text-xl font-black text-fpl-purple sm:text-2xl">{state.teamName ?? "My team"}</h1>
+          {state.teamId && <span className="text-sm text-slate-500" data-testid="team-id-label">ID {state.teamId}</span>}
+          {state.teamId && <button onClick={resync} title="Done a move on FPL? Re-sync to update this page." className="rounded-full bg-fpl-purple px-3 py-1 text-xs font-bold text-white" data-testid="na-resync">↻ Re-sync</button>}
+          <button onClick={async () => { if (await ask({ title: "Switch team?", lines: ["Clears the saved season in this browser so you can import a different team."], confirmLabel: "Switch team", danger: true })) { clearSeason(); setState(null); setEv(null); setTr(null); } }} className="text-xs font-semibold text-slate-500 underline" data-testid="switch-team">Switch team</button>
         </div>
-        <p className="text-[11px] text-slate-500"><Tag kind="actual" /> real FPL data · <Tag kind="derived" /> computed from your history · <Tag kind="model" /> model prediction</p>
+        {info && <p className="text-sm text-slate-600" data-testid="mt-deadline">GW{gw} deadline {new Date(info.deadline).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · <b className="text-fpl-purple"><Countdown to={info.deadline} /></b></p>}
       </div>
 
-      {(() => {
+      {viewPast === null && (() => {
         const nm = (id: number) => ev?.players[id]?.name ?? tr?.players[id]?.name ?? `#${id}`;
         const na = nextAction({
           gw, actualGw: state.actual.gw, fplNextGw: nextGw, deadline: info?.deadline, now: Date.now(), hasTeamId: !!state.teamId,
@@ -274,24 +277,25 @@ export function MyTeam() {
             flagged: [...squadForPitch.starting, ...squadForPitch.bench].filter((p) => p.status !== "a" || p.ep === 0).map((p) => p.name),
           } : undefined,
         });
+        // the recommendation itself lives in the right-hand card: only speak up when there is something else to say
+        if (na.tone === "ok" || (na.tone === "todo" && planIsEmpty(plan))) return null;
         const tone = { ok: "border-emerald-300 bg-emerald-50 text-emerald-900", todo: "border-fpl-purple bg-fpl-purple/5 text-fpl-purple", warn: "border-amber-300 bg-amber-50 text-amber-900", late: "border-rose-300 bg-rose-50 text-rose-800" }[na.tone];
         return (
-          <div className={`rounded-xl border-2 p-4 ${tone}`} data-testid="next-action" data-tone={na.tone}>
-            <div className="text-xs font-bold uppercase tracking-wide opacity-70">Status · {new Date().toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}</div>
-            <p className="text-base font-extrabold">{na.status}</p>
-            <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-sm">{na.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              {na.resync && state.teamId && <button onClick={resync} className="rounded-full bg-fpl-purple px-3 py-1.5 text-xs font-bold text-white" data-testid="na-resync">Re-sync from FPL</button>}
-              <span className="text-[11px] opacity-70">This app can’t see your official FPL team until you re-sync; it never makes transfers for you.</span>
-            </div>
+          <div className={`rounded-xl border-2 p-3 sm:p-4 ${tone}`} data-testid="next-action" data-tone={na.tone}>
+            <div className="text-[11px] font-bold uppercase tracking-wide opacity-70">Status · {new Date().toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}</div>
+            <p className="text-[15px] font-extrabold leading-snug sm:text-base">{na.status}</p>
+            {na.steps[0] && <p className="mt-0.5 text-[13px] sm:text-sm">{na.steps[0]}</p>}
+            {na.steps.length > 1 && (
+              <details className="mt-1 text-[13px] sm:text-sm"><summary className="cursor-pointer text-xs font-bold opacity-80">More steps ({na.steps.length - 1})</summary>
+                <ol className="mt-1 list-decimal space-y-0.5 pl-5">{na.steps.slice(1).map((s, i) => <li key={i}>{s}</li>)}</ol></details>
+            )}
           </div>
         );
       })()}
 
       {(notes.length > 0 || state.warnings.length > 0) && (
-        <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900" data-testid="mt-notes">
-          {[...notes, ...state.warnings].map((n, i) => <p key={i}>ⓘ {n}</p>)}
-        </div>
+        <details className="px-1 text-[11px] text-slate-500" data-testid="mt-notes"><summary className="cursor-pointer">ⓘ How prices and free transfers were worked out ({notes.length + state.warnings.length})</summary>
+          <div className="mt-1 space-y-0.5">{[...notes, ...state.warnings].map((n, i) => <p key={i}>{n}</p>)}</div></details>
       )}
       {nextGw && state.actual.gw < nextGw && (
         <div className="rounded-xl bg-sky-50 p-3 text-sm text-sky-900" data-testid="mt-stale">Your saved squad is for GW{state.actual.gw} but FPL is now on GW{nextGw}. {state.teamId ? "Re-sync from FPL (Team settings) to pick up your latest moves," : "Lock in the weeks you have played"} or keep planning from here.</div>
@@ -300,14 +304,21 @@ export function MyTeam() {
       {err && <div className="rounded-xl bg-rose-50 p-3 text-sm font-semibold text-rose-700" role="alert" data-testid="mt-error">{err}</div>}
       {ev && ev.rollErrors.length > 0 && <div className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{ev.rollErrors.join(" ")}</div>}
 
-      <div className="scroll-hide flex gap-2 overflow-x-auto py-1" role="tablist" aria-label="Planning gameweek">
+      <div className="scroll-hide flex gap-2 overflow-x-auto py-1" role="tablist" aria-label="Gameweek">
+        {state.teamId && pastGws.map((g) => (
+          <button key={`p${g}`} role="tab" aria-selected={viewPast === g} data-testid={`mt-past-${g}`} onClick={() => setViewPast(g)} className={`shrink-0 rounded-full border px-4 py-2 text-sm font-bold ${viewPast === g ? "border-slate-600 bg-slate-600 text-white" : "border-slate-300 bg-slate-100 text-slate-600"}`}>
+            GW {g}<span className="ml-1.5 text-[10px] opacity-70">PAST</span>
+          </button>
+        ))}
         {horizonGws.map((g) => (
-          <button key={g} role="tab" aria-selected={g === gw} data-testid={`mt-gw-${g}`} onClick={() => { setGw(g); setUndo([]); }} className={`shrink-0 rounded-full border px-4 py-2 text-sm font-bold ${g === gw ? "border-fpl-purple bg-fpl-purple text-white" : "border-fpl-purple/20 bg-white text-fpl-purple"}`}>
-            GW {g}{g === state.actual.gw && <span className={`ml-2 rounded-full px-1.5 py-0.5 text-[10px] ${g === gw ? "bg-fpl-green text-fpl-purple" : "bg-fpl-purple/10"}`}>ACTUAL</span>}{state.plans[g] && g !== gw && <span className="ml-1 text-fpl-pink">●</span>}
+          <button key={g} role="tab" aria-selected={viewPast === null && g === gw} data-testid={`mt-gw-${g}`} onClick={() => { setViewPast(null); setGw(g); setUndo([]); }} className={`shrink-0 rounded-full border px-4 py-2 text-sm font-bold ${viewPast === null && g === gw ? "border-fpl-purple bg-fpl-purple text-white" : "border-fpl-purple/20 bg-white text-fpl-purple"}`}>
+            GW {g}{g === state.actual.gw && <span className={`ml-2 rounded-full px-1.5 py-0.5 text-[10px] ${viewPast === null && g === gw ? "bg-fpl-green text-fpl-purple" : "bg-fpl-purple/10"}`}>ACTUAL</span>}{state.plans[g] && g !== gw && <span className="ml-1 text-fpl-pink">●</span>}
           </button>
         ))}
       </div>
 
+      {viewPast !== null && state.teamId ? <PastGw teamId={state.teamId} gw={viewPast} /> : (
+      <>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div>
           {squadForPitch ? (
@@ -318,6 +329,8 @@ export function MyTeam() {
           ) : <div className="pitch grid min-h-[520px] place-items-center text-white"><span className="spinner" /></div>}
         </div>
         <div className="space-y-4">
+          <CompactMoves loading={!tr} headline={tr?.headline} moves={recommended?.transfers ?? []} players={tr?.players ?? {}} stateOf={stateOf} onAccept={accept} onUndo={unaccept} onAcceptAll={() => recommended && applyOption(recommended)} hit={recommended?.hitCost ?? 0} freeLeft={tr?.freeTransfers ?? 0} />
+          <ChipHint data={chips} gw={gw} planChip={plan.chip ?? null} busy={busy} onPlay={play} onCancel={cancelChip} />
           {ev && <SeasonSummary ev={ev} gw={gw} ftDerived={ftDerived} teamName={state.teamName} />}
           {ev && !ev.plan.valid && <div className="rounded-xl bg-rose-50 p-3 text-xs text-rose-700" data-testid="plan-errors">{ev.plan.errors.map((e, i) => <p key={i}>⚠ {e}</p>)}</div>}
           <div className="card space-y-2 p-4">
@@ -325,89 +338,24 @@ export function MyTeam() {
               <button onClick={doUndo} disabled={undo.length === 0} title={undo.length === 0 ? "Make a squad edit to enable Undo." : "Undo your last squad edit"} className="rounded-full bg-fpl-bg px-3 py-1.5 text-xs font-bold text-fpl-purple disabled:opacity-40" data-testid="mt-undo">↶ Undo</button>
               <button onClick={restore} disabled={planIsEmpty(plan)} title={planIsEmpty(plan) ? "No proposed changes to restore." : "Discard this gameweek's proposed changes"} className="rounded-full bg-fpl-bg px-3 py-1.5 text-xs font-bold text-fpl-purple disabled:opacity-40" data-testid="mt-restore">Restore original squad</button>
               <button onClick={() => setSharing(true)} disabled={!ev} className="rounded-full bg-fpl-purple px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40" data-testid="mt-share">Share plan</button>
+              <span className="ml-auto"><InfoTip label="Proposed vs actual squad">Accepting a recommendation edits your <b>proposed</b> squad only. Your <b>actual</b> squad changes only when you lock in or re-sync from FPL.</InfoTip></span>
             </div>
-            <button onClick={lockIn} disabled={!canLock || busy} className="w-full rounded-xl bg-fpl-green py-2 text-sm font-extrabold text-fpl-purple disabled:opacity-40" data-testid="lock-in" title={gw !== state.actual.gw ? "Only the current gameweek can be locked in" : ""}>Lock in GW{gw} &amp; advance →</button>
-            <div className="space-y-1" data-testid="lock-history">
-              <button onClick={undoLock} disabled={!undoableLock(state) || busy} title={undoableLock(state) ? `Reverse the GW${undoableLock(state)!.gw} lock-in (local to FPL Intelligence)` : whyNotUndoable(state)} className="w-full rounded-xl border border-fpl-purple/20 bg-white py-1.5 text-xs font-bold text-fpl-purple disabled:opacity-40" data-testid="undo-lock">↶ Undo last Lock in{undoableLock(state) ? ` (GW${undoableLock(state)!.gw})` : ""}</button>
-              {!undoableLock(state) && <p className="text-[11px] text-slate-500" data-testid="undo-lock-why">{whyNotUndoable(state)}</p>}
-              {history(state).length > 0 && (
-                <ul className="space-y-0.5 text-[11px] text-slate-600" data-testid="lock-history-list">
-                  {history(state).map((r, i) => (
-                    <li key={r.lockedAt + r.gw} className="flex justify-between gap-2"><span>GW{r.gw} locked in · {new Date(r.lockedAt).toLocaleString()}</span><span className={i === 0 && !r.stale && undoableLock(state) ? "font-bold text-fpl-purple" : "text-slate-400"}>{i === 0 && undoableLock(state) ? "can undo" : r.stale ? "re-synced" : "not undoable"}</span></li>
-                  ))}
-                </ul>
-              )}
-            </div>
+            <button onClick={lockIn} disabled={!canLock || busy || (!started && unchanged)} className="w-full rounded-xl bg-fpl-green py-2 text-sm font-extrabold text-fpl-purple disabled:opacity-40" data-testid="lock-in" title={gw !== state.actual.gw ? "Only the current gameweek can be saved" : started ? "The deadline has passed: record your final squad and plan the next gameweek" : "Save your accepted transfers and chip in this app (it does not change your FPL team)"}>{lockLabel}</button>
             <DownloadReportButton
               gw={gw}
               buildBody={() => ev && { kind: "my-team", ...body(), starting: ev.proposed.starting.map((p) => p.id), bench: ev.proposed.bench.map((p) => p.id), captain: ev.proposed.captain, vice: ev.proposed.viceCaptain, teamName: state.teamName, ftDerived }}
             />
-            <p className="text-[11px] text-slate-500">Accepting a recommendation edits your <b>proposed</b> squad only. Your <b>actual</b> squad changes only when you lock in or re-sync from FPL.</p>
           </div>
         </div>
       </div>
 
-      {/* ---- transfer recommendations ---- */}
-      <div className="card space-y-3 p-4" data-testid="transfer-recs">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="font-extrabold text-fpl-purple">Transfer recommendations <Tag kind="model" /></h2>
-          <div className="flex gap-1" role="group" aria-label="Transfer horizon">
-            {([["five", "Next 5 gameweeks"], ["season", "Remaining season"]] as const).map(([k, label]) => (
-              <button key={k} onClick={() => setHorizon(k)} data-testid={`horizon-${k}`} aria-pressed={horizon === k} className={`rounded-full px-3 py-1 text-xs font-bold ${horizon === k ? "bg-fpl-purple text-white" : "bg-fpl-bg text-fpl-purple"}`}>{label}</button>
-            ))}
-          </div>
-          {tr && <span className="text-xs text-slate-500">{tr.freeTransfers} free transfer(s) · bank {fmtGbp(tr.bankTenths / 10)} · judged over GW{tr.horizonGws[0]}–GW{tr.horizonGws[tr.horizonGws.length - 1]} · sell prices used</span>}
-        </div>
-        {!tr && <p className="p-6 text-center text-sm text-slate-500">Analysing every legal swap…</p>}
-        {tr && recommended && (
-          <>
-            <div className={`rounded-xl border p-3 ${ACTION_STYLE[tr.action]}`} data-testid="recommendation" data-action={tr.action}>
-              <div className="text-lg font-black">{tr.headline}</div>
-              <p className="text-sm">{tr.reason}</p>
-              {tr.action === "save" && <p className="mt-1 text-xs opacity-80">Doing nothing is a valid move: the free transfer carries over (max 5).</p>}
-            </div>
-            {recommended.transfers.length > 0 && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between"><h3 className="text-sm font-bold text-slate-600">Recommended moves</h3>
-                  <button onClick={() => { applyOption(recommended); }} className="rounded-full bg-fpl-purple px-3 py-1 text-xs font-bold text-white" data-testid="accept-all">Accept all</button></div>
-                {recommended.transfers.map((t) => (
-                  <TransferCard key={tkey(t)} horizonLabel={horizon === "season" ? "Rest of season (disc.)" : "Next 5 GWs"} t={t} players={tr.players} state={stateOf(t)} onAccept={() => accept(t)} onReject={() => { setRejected((r) => new Set(r).add(tkey(t))); markRec("rejected"); }} onUndo={() => (acceptedKeys.has(tkey(t)) ? unaccept(t) : setRejected((r) => { const n = new Set(r); n.delete(tkey(t)); return n; }))} />
-                ))}
-              </div>
-            )}
-            <div>
-              <h3 className="mb-1 text-sm font-bold text-slate-600">Save vs transfer: all options compared</h3>
-              <OptionsTable horizonLabel={horizon === "season" ? "Season gain (disc.)" : "5-GW gain"} options={tr.options} recommendedN={tr.recommendedN} onApply={applyOption} appliedKey={[...acceptedKeys].sort().join("|")} />
-              <p className="mt-1 text-[11px] text-slate-500">{horizon === "season" ? "Net = discounted remaining-season expected-point gain (7% per gameweek) minus −4 per extra transfer; “Best” also credits free transfers left banked, up to the cap of 5. The raw column is the undiscounted gain." : "Net = discounted 5-gameweek expected-point gain minus −4 per extra transfer. “Best” also credits free transfers left banked."}</p>
-            </div>
-            <details>
-              <summary className="cursor-pointer text-sm font-bold text-fpl-purple">Every player: up to five alternatives</summary>
-              <div className="mt-2 space-y-2" data-testid="sell-list">
-                {tr.sellCandidates.map((s) => {
-                  const p = tr.players[s.out] ?? ev?.players[s.out];
-                  if (!p) return null;
-                  return (
-                    <div key={s.out} className="rounded-xl border p-2">
-                      <div className="flex items-center gap-2"><Photo src={p.photoUrl} name={p.name} pos={p.pos} size={30} /><div className="text-sm"><b className="text-fpl-purple">{p.name}</b> <span className="text-xs text-slate-500">{p.team} · sell {fmtGbp(s.sellTenths / 10)} · {s.reason}</span></div></div>
-                      <div className="mt-1 grid gap-1 sm:grid-cols-2">
-                        {s.alternatives.map((a) => { const q = tr.players[a.in]; return q ? (
-                          <button key={a.in} onClick={() => accept(a)} className="flex items-center justify-between gap-2 rounded-lg bg-fpl-bg px-2 py-1 text-left text-xs hover:bg-fpl-purple/10" data-testid="sell-alt">
-                            <span><b>{q.name}</b> {q.team} {fmtGbp(q.cost)}</span><span className={`font-bold ${a.net >= 0 ? "text-emerald-700" : "text-rose-700"}`}>{signed(a.net)}</span>
-                          </button>) : null; })}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </details>
-          </>
-        )}
-      </div>
-
-      <ChipPanel data={chips} gw={gw} planChip={plan.chip ?? null} busy={busy} onPlay={play} onCancel={cancelChip} />
       <NewsPanel ids={state.actual.holdings.map((h) => h.id)} gw={gw} />
-      <HistoryPanel state={state} onActual={(g, pts) => setState((s) => s && { ...s, snapshots: s.snapshots.map((x) => (x.gw === g ? { ...x, actualPoints: pts } : x)) })} />
-      <TeamSettings state={state} meta={meta} onChange={setState} onReset={() => { clearSeason(); setState(null); setEv(null); setTr(null); }} onResync={state.teamId ? resync : undefined} />
+      </>
+      )}
+
+      {state.source !== "import" && (
+        <TeamSettings state={state} meta={meta} onChange={setState} onReset={() => { clearSeason(); setState(null); setEv(null); setTr(null); }} onResync={state.teamId ? resync : undefined} />
+      )}
 
       {selected && squadForPitch && (
         <PlayerPanel
@@ -423,6 +371,7 @@ export function MyTeam() {
         />
       )}
       {sharing && squadForPitch && <ShareModal squad={squadForPitch} gw={gw} mode="balanced" name={`${state.teamName ?? "My team"}: GW${gw} plan`} onClose={() => setSharing(false)} />}
+      {dialog}
       {toast && <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full bg-fpl-purple px-5 py-2 text-sm font-bold text-white shadow-lg" role="status">{toast}</div>}
     </div>
   );

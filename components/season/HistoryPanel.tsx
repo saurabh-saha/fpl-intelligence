@@ -20,9 +20,10 @@ export function HistoryPanel({ state, onActual }: { state: SeasonState; onActual
   const actualOnly = state.actualHistory.filter((h) => !snapGws.has(h.event)).slice(-6);
 
   return (
-    <div className="card space-y-4 p-4" data-testid="history-panel">
+    <details className="card p-4" data-testid="history-panel">
+      <summary className="cursor-pointer list-none"><h2 className="inline font-extrabold text-fpl-purple">Predicted vs actual</h2> <span className="text-xs text-slate-400">▾ history &amp; accuracy</span></summary>
+      <div className="mt-3 space-y-4">
       <div>
-        <h2 className="font-extrabold text-fpl-purple">Predicted vs actual</h2>
         <p className="text-xs text-slate-500">Predictions are saved when you lock in a gameweek and are never rewritten afterwards. Actual points come from FPL (net of transfer hits) or can be typed in.</p>
         {mae !== null && bias !== null && <p className="mt-1 text-sm" data-testid="accuracy-line">Over {scored.length} locked gameweek(s): mean absolute error <b>{mae.toFixed(1)}</b> pts, bias <b>{signed(bias)}</b> (positive = model too optimistic).</p>}
       </div>
@@ -68,6 +69,7 @@ export function HistoryPanel({ state, onActual }: { state: SeasonState; onActual
           </ul>
         )}
       </div>
-    </div>
+      </div>
+    </details>
   );
 }

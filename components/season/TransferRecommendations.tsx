@@ -66,19 +66,19 @@ const Stat = ({ label, value, good, bold }: { label: string; value: string; good
 export function OptionsTable({ options, recommendedN, onApply, appliedKey, horizonLabel = "5-GW gain" }: { options: TransferOption[]; recommendedN: number; onApply: (o: TransferOption) => void; appliedKey: string; horizonLabel?: string }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[480px] text-sm" data-testid="options-table">
-        <thead><tr className="text-left text-[11px] uppercase text-slate-500"><th className="py-1">Option</th><th>This GW</th><th>{horizonLabel}</th><th>Hit</th><th>Net</th><th>After</th><th /></tr></thead>
+      <table className="w-full text-[13px] sm:min-w-[480px] sm:text-sm" data-testid="options-table">
+        <thead><tr className="text-left text-[11px] uppercase text-slate-500"><th className="py-1">Option</th><th className="hidden sm:table-cell">This GW</th><th>{horizonLabel}</th><th>Hit</th><th>Net</th><th className="hidden sm:table-cell">After</th><th /></tr></thead>
         <tbody>
           {options.map((o) => {
             const key = o.transfers.map((t) => `${t.out}>${t.in}`).sort().join("|");
             return (
               <tr key={o.n} className={`border-t ${o.n === recommendedN ? "bg-fpl-green/15 font-bold" : ""}`} data-testid={`option-${o.n}`}>
                 <td className="py-1.5">{o.label}{o.n === recommendedN && <span className="ml-1 rounded bg-fpl-purple px-1.5 text-[10px] text-fpl-green">BEST</span>}</td>
-                <td className="tabular-nums">{signed(o.gainGw)}</td>
+                <td className="hidden tabular-nums sm:table-cell">{signed(o.gainGw)}</td>
                 <td className="tabular-nums">{signed(o.gainHorizon)}</td>
                 <td className="tabular-nums">{o.hitCost ? `−${o.hitCost}` : "0"}</td>
                 <td className="tabular-nums">{signed(o.net)}</td>
-                <td className="tabular-nums">{o.ftAfter} FT</td>
+                <td className="hidden tabular-nums sm:table-cell">{o.ftAfter} FT</td>
                 <td className="text-right">{appliedKey === key ? <span className="text-xs text-emerald-700">applied</span> : <button onClick={() => onApply(o)} className="rounded-full bg-fpl-bg px-2.5 py-1 text-xs font-bold text-fpl-purple">{o.n === 0 ? "Clear" : "Apply"}</button>}</td>
               </tr>
             );

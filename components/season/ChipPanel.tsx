@@ -15,9 +15,15 @@ const VERDICT_LABEL = { "use-now": "Use now", "use-soon": "Use before it expires
 
 export function ChipPanel({ data, gw, planChip, busy, onPlay, onCancel }: { data: ChipsResp | null; gw: number; planChip: string | null; busy: boolean; onPlay: (c: ChipName) => void; onCancel: () => void }) {
   return (
-    <div className="card p-4" data-testid="chip-panel">
-      <h2 className="font-extrabold text-fpl-purple">Chip strategy</h2>
-      <p className="text-xs text-slate-500">Two sets of four chips per season; set 1 expires at the GW19 deadline. Only one chip per gameweek.</p>
+    <details className="card p-4" data-testid="chip-panel">
+      <summary className="cursor-pointer list-none">
+        <h2 className="inline font-extrabold text-fpl-purple">Chip strategy</h2> <span className="text-xs text-slate-400">▾ tap to expand</span>
+        <div className="mt-1 flex flex-wrap gap-1.5">
+          {data?.advice.map((a) => <span key={a.chip} className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${VERDICT[a.verdict]}`}>{a.label}: {VERDICT_LABEL[a.verdict]}</span>)}
+          {!data && <span className="text-xs text-slate-500">Analysing chips…</span>}
+        </div>
+      </summary>
+      <p className="mt-2 text-xs text-slate-500">Two sets of four chips per season; set 1 expires at the GW19 deadline. Only one chip per gameweek.</p>
       {!data && <p className="p-4 text-center text-sm text-slate-500">Analysing chips…</p>}
       <div className="mt-2 grid gap-3 sm:grid-cols-2">
         {data?.advice.map((a) => (
@@ -53,6 +59,6 @@ export function ChipPanel({ data, gw, planChip, busy, onPlay, onCancel }: { data
           </div>
         ))}
       </div>
-    </div>
+    </details>
   );
 }

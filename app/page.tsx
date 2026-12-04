@@ -1,11 +1,6 @@
 import { redirect } from "next/navigation";
-import { getDataset } from "@/lib/fpl/client";
-import { nextGameweek } from "@/lib/fpl/normalizer";
 
-export const dynamic = "force-dynamic";
-
-/** Land straight on the next gameweek's recommended squad. */
-export default async function Home() {
-  const ds = await getDataset();
-  redirect(`/team-builder?gw=${nextGameweek(ds.events).id}`);
+/** My Team is the home page: your real squad, the status banner and what to do next. */
+export default function Home() {
+  redirect("/my-team");
 }

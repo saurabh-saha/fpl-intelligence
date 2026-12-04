@@ -53,15 +53,26 @@ export function applyLock(s: SeasonState, gw: number, newActual: SeasonState["ac
   };
 }
 
+/**
+ * Lock in BEFORE the gameweek has started: record the prediction snapshot and keep the plan, but do not advance.
+ * The actual squad and the plan stay exactly as they are, so you remain on this gameweek until its deadline has passed.
+ */
+export function applySoftLock(s: SeasonState, gw: number, snapshot: Snapshot, now = new Date().toISOString()): SeasonState {
+  const record: LockRecord = { gw, lockedAt: now, prev: { actual: s.actual, plans: s.plans, snapshots: s.snapshots, recs: s.recs }, afterActual: fp(s.actual) };
+  return { ...s, snapshots: [...s.snapshots.filter((x) => x.gw !== gw), snapshot].sort((a, b) => a.gw - b.gw), lockHistory: [record, ...history(s)].slice(0, MAX_LOCK_HISTORY) };
+}
+
 /** Run the commit and apply it atomically: on failure the state is returned untouched and no record is created. */
 export async function commitLock(
   s: SeasonState,
   gw: number,
   commit: () => Promise<{ newActual: SeasonState["actual"]; snapshot: Snapshot }>,
+  /** true when the gameweek has not started: save the snapshot but stay on this gameweek */
+  soft = false,
 ): Promise<{ state: SeasonState; error?: string }> {
   try {
     const r = await commit();
-    return { state: applyLock(s, gw, r.newActual, r.snapshot) };
+    return { state: soft ? applySoftLock(s, gw, r.snapshot) : applyLock(s, gw, r.newActual, r.snapshot) };
   } catch (e) {
     return { state: s, error: (e as Error).message };
   }

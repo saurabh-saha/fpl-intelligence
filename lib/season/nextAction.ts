@@ -76,7 +76,7 @@ export function nextAction(i: NextActionInput): NextAction {
     return {
       tone: "todo",
       status: `No change made yet for GW${i.gw}. Recommended: ${i.rec.moves.map(mv).join(" · ")}.`,
-      steps: ["Review Transfer recommendations below, then Accept (or ignore).", "If you accept, make the move on the official FPL site before the deadline.", "After accepting, the captain / bench checklist for the new squad appears here."],
+      steps: ["Review the recommended moves, then Accept (or ignore).", "If you accept, make the move on the official FPL site before the deadline.", "After accepting, the captain / bench checklist for the new squad appears here."],
       resync: false,
     };
   }
