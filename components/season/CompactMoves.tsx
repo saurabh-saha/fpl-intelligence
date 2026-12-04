@@ -6,9 +6,9 @@ import type { TransferDetail } from "@/lib/season/transfers";
 type St = "pending" | "accepted" | "rejected";
 
 /** Short version of the recommended transfers for the right-hand column: one line per move. Full reasoning stays below. */
-export function CompactMoves({ moves, players, stateOf, onAccept, onUndo, onAcceptAll, hit, freeLeft, loading, headline }: {
+export function CompactMoves({ moves, players, stateOf, onAccept, onUndo, onAcceptAll, hit, freeLeft, loading, headline, pendingOnFpl }: {
   moves: TransferDetail[]; players: TransfersResp["players"]; stateOf: (t: TransferDetail) => St;
-  onAccept: (t: TransferDetail) => void; onUndo: (t: TransferDetail) => void; onAcceptAll: () => void; hit: number; freeLeft: number; loading: boolean; headline?: string;
+  onAccept: (t: TransferDetail) => void; onUndo: (t: TransferDetail) => void; onAcceptAll: () => void; hit: number; freeLeft: number; loading: boolean; headline?: string; pendingOnFpl?: boolean;
 }) {
   return (
     <div className="card p-4" data-testid="compact-moves">
@@ -35,6 +35,7 @@ export function CompactMoves({ moves, players, stateOf, onAccept, onUndo, onAcce
           );
         })}
       </ul>
+      {pendingOnFpl && <p className="mt-2 rounded-lg bg-amber-50 px-2 py-1.5 text-xs font-semibold text-amber-900" data-testid="pending-note">Accepted here, not on FPL yet. Make these moves on the FPL site before the deadline, then Re-sync.</p>}
       {!loading && moves.length > 0 && <p className="mt-2 text-[11px] text-slate-500" data-testid="recommendation" data-action="transfer">{hit > 0 ? `Costs −${hit} pts` : "No points hit"} · {freeLeft} free transfer{freeLeft === 1 ? "" : "s"}</p>}
     </div>
   );

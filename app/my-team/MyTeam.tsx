@@ -277,8 +277,8 @@ export function MyTeam() {
             flagged: [...squadForPitch.starting, ...squadForPitch.bench].filter((p) => p.status !== "a" || p.ep === 0).map((p) => p.name),
           } : undefined,
         });
-        // the recommendation itself lives in the right-hand card: only speak up when there is something else to say
-        if (na.tone === "ok" || (na.tone === "todo" && planIsEmpty(plan))) return null;
+        // recommendations and pending moves live in the right-hand card: the banner is only for real problems (illegal plan, behind FPL, deadline passed)
+        if (na.tone === "ok" || na.tone === "todo") return null;
         const tone = { ok: "border-emerald-300 bg-emerald-50 text-emerald-900", todo: "border-fpl-purple bg-fpl-purple/5 text-fpl-purple", warn: "border-amber-300 bg-amber-50 text-amber-900", late: "border-rose-300 bg-rose-50 text-rose-800" }[na.tone];
         return (
           <div className={`rounded-xl border-2 p-3 sm:p-4 ${tone}`} data-testid="next-action" data-tone={na.tone}>
@@ -329,7 +329,7 @@ export function MyTeam() {
           ) : <div className="pitch grid min-h-[520px] place-items-center text-white"><span className="spinner" /></div>}
         </div>
         <div className="space-y-4">
-          <CompactMoves loading={!tr} headline={tr?.headline} moves={recommended?.transfers ?? []} players={tr?.players ?? {}} stateOf={stateOf} onAccept={accept} onUndo={unaccept} onAcceptAll={() => recommended && applyOption(recommended)} hit={recommended?.hitCost ?? 0} freeLeft={tr?.freeTransfers ?? 0} />
+          <CompactMoves pendingOnFpl={plan.transfers.length > 0} loading={!tr} headline={tr?.headline} moves={recommended?.transfers ?? []} players={tr?.players ?? {}} stateOf={stateOf} onAccept={accept} onUndo={unaccept} onAcceptAll={() => recommended && applyOption(recommended)} hit={recommended?.hitCost ?? 0} freeLeft={tr?.freeTransfers ?? 0} />
           <ChipHint data={chips} gw={gw} planChip={plan.chip ?? null} busy={busy} onPlay={play} onCancel={cancelChip} />
           {ev && <SeasonSummary ev={ev} gw={gw} ftDerived={ftDerived} teamName={state.teamName} />}
           {ev && !ev.plan.valid && <div className="rounded-xl bg-rose-50 p-3 text-xs text-rose-700" data-testid="plan-errors">{ev.plan.errors.map((e, i) => <p key={i}>⚠ {e}</p>)}</div>}

@@ -21,3 +21,6 @@ next-env.d.ts
 .DS_Store
 .idea
 .vscode
+
+# personal Claude Code settings (skills and CLAUDE.md ARE committed)
+.claude/settings.local.json
