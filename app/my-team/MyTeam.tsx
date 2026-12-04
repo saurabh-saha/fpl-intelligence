@@ -21,6 +21,7 @@ import { ACTION_STYLE, OptionsTable, TransferCard } from "@/components/season/Tr
 import { ChipPanel } from "@/components/season/ChipPanel";
 import { HistoryPanel } from "@/components/season/HistoryPanel";
 import { TeamSettings } from "@/components/season/TeamSettings";
+import { nextAction } from "@/lib/season/nextAction";
 
 const emptyPlan = (): GwPlan => ({ transfers: [] });
 const tkey = (t: { out: number; in: number }) => `${t.out}>${t.in}`;
@@ -259,6 +260,33 @@ export function MyTeam() {
         </div>
         <p className="text-[11px] text-slate-500"><Tag kind="actual" /> real FPL data · <Tag kind="derived" /> computed from your history · <Tag kind="model" /> model prediction</p>
       </div>
+
+      {(() => {
+        const nm = (id: number) => ev?.players[id]?.name ?? tr?.players[id]?.name ?? `#${id}`;
+        const na = nextAction({
+          gw, actualGw: state.actual.gw, fplNextGw: nextGw, deadline: info?.deadline, now: Date.now(), hasTeamId: !!state.teamId,
+          planTransfers: plan.transfers.map((t) => ({ out: nm(t.out), in: nm(t.in) })), planChip: plan.chip, planValid: ev?.plan.valid ?? true,
+          hitCost: ev?.plan.hitCost ?? 0, freeTransfers: ev?.base.freeTransfers ?? 0,
+          rec: tr && recommended ? { action: tr.action, headline: tr.headline, moves: recommended.transfers.map((t) => ({ out: nm(t.out), in: nm(t.in) })) } : null,
+          locked: false,
+          lineup: squadForPitch ? {
+            captain: nm(squadForPitch.captain), vice: nm(squadForPitch.viceCaptain), bench: squadForPitch.bench.map((p) => p.name),
+            flagged: [...squadForPitch.starting, ...squadForPitch.bench].filter((p) => p.status !== "a" || p.ep === 0).map((p) => p.name),
+          } : undefined,
+        });
+        const tone = { ok: "border-emerald-300 bg-emerald-50 text-emerald-900", todo: "border-fpl-purple bg-fpl-purple/5 text-fpl-purple", warn: "border-amber-300 bg-amber-50 text-amber-900", late: "border-rose-300 bg-rose-50 text-rose-800" }[na.tone];
+        return (
+          <div className={`rounded-xl border-2 p-4 ${tone}`} data-testid="next-action" data-tone={na.tone}>
+            <div className="text-xs font-bold uppercase tracking-wide opacity-70">Status · {new Date().toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}</div>
+            <p className="text-base font-extrabold">{na.status}</p>
+            <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-sm">{na.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {na.resync && state.teamId && <button onClick={resync} className="rounded-full bg-fpl-purple px-3 py-1.5 text-xs font-bold text-white" data-testid="na-resync">Re-sync from FPL</button>}
+              <span className="text-[11px] opacity-70">This app can’t see your official FPL team until you re-sync; it never makes transfers for you.</span>
+            </div>
+          </div>
+        );
+      })()}
 
       {(notes.length > 0 || state.warnings.length > 0) && (
         <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900" data-testid="mt-notes">
