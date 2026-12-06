@@ -329,8 +329,17 @@ export function MyTeam() {
           ) : <div className="pitch grid min-h-[520px] place-items-center text-white"><span className="spinner" /></div>}
         </div>
         <div className="space-y-4">
+          {gw === state.actual.gw && started ? (
+            <div className="card p-4 text-sm text-slate-600" data-testid="gw-started-note">
+              <p className="font-extrabold text-fpl-purple">GW{gw} has started</p>
+              <p className="mt-1">No more transfers this gameweek. Re-sync to load your final squad, then plan GW{gw + 1}.</p>
+            </div>
+          ) : (
+            <>
           <CompactMoves pendingOnFpl={plan.transfers.length > 0} loading={!tr} headline={tr?.headline} moves={recommended?.transfers ?? []} players={tr?.players ?? {}} stateOf={stateOf} onAccept={accept} onUndo={unaccept} onAcceptAll={() => recommended && applyOption(recommended)} hit={recommended?.hitCost ?? 0} freeLeft={tr?.freeTransfers ?? 0} />
           <ChipHint data={chips} gw={gw} planChip={plan.chip ?? null} busy={busy} onPlay={play} onCancel={cancelChip} />
+            </>
+          )}
           {ev && <SeasonSummary ev={ev} gw={gw} ftDerived={ftDerived} teamName={state.teamName} />}
           {ev && !ev.plan.valid && <div className="rounded-xl bg-rose-50 p-3 text-xs text-rose-700" data-testid="plan-errors">{ev.plan.errors.map((e, i) => <p key={i}>⚠ {e}</p>)}</div>}
           <div className="card space-y-2 p-4">
